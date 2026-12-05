@@ -44,14 +44,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download backend JAR from local Nexus
-        shell: pwsh
+        shell: powershell
         run: |
           New-Item -ItemType Directory -Force -Path backend/target | Out-Null
-          $pair = "${{ secrets.NEXUS_USER }}:${{ secrets.NEXUS_PASSWORD }}"
-          $encodedCreds = [System.Convert]::ToBase64String([System.Text.Encoding]::ASCII.GetBytes($pair))
-          $headers = @{ Authorization = "Basic $encodedCreds" }
           $url = "http://localhost:8090/service/rest/v1/search/assets/download?sort=version&repository=maven-snapshots&maven.groupId=ch&maven.artifactId=backend&maven.baseVersion=0.0.1-SNAPSHOT&maven.extension=jar"
-          Invoke-WebRequest -Uri $url -Headers $headers -OutFile "backend/target/backend-0.0.1-SNAPSHOT.jar"
+          curl.exe -f -L -u "${{ secrets.NEXUS_USER }}:${{ secrets.NEXUS_PASSWORD }}" "$url" -o "backend/target/backend-0.0.1-SNAPSHOT.jar"
 
       - name: Download frontend dist
         uses: actions/download-artifact@v4
@@ -60,13 +57,13 @@ jobs:
           path: frontend/dist/frontend
 
       - name: Build backend Docker image
-        shell: pwsh
+        shell: powershell
         run: |
           docker build -t bloodpressure-backend:latest backend
           docker save bloodpressure-backend:latest -o backend.tar
 
       - name: Build frontend Docker image
-        shell: pwsh
+        shell: powershell
         run: |
           docker build -t bloodpressure-frontend:latest frontend
           docker save bloodpressure-frontend:latest -o frontend.tar
