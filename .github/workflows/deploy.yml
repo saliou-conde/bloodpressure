@@ -28,63 +28,39 @@ jobs:
           curl.exe -f -u "${{ secrets.NEXUS_USER }}:${{ secrets.NEXUS_PASSWORD }}" "$url" -o "frontend-latest.zip"
           Expand-Archive -Path "frontend-latest.zip" -DestinationPath "frontend/dist/frontend" -Force
 
-      - name: Build backend Docker image
+      - name: Build and push Docker images to Nexus
         shell: powershell
         run: |
-          docker build -t bloodpressure-backend:latest backend
-          docker save bloodpressure-backend:latest -o backend.tar
-
-      - name: Build frontend Docker image
-        shell: powershell
-        run: |
-          docker build -t bloodpressure-frontend:latest frontend
-          docker save bloodpressure-frontend:latest -o frontend.tar
-
-      - name: Upload backend TAR
-        uses: actions/upload-artifact@v4
-        with:
-          name: backend-tar
-          path: backend.tar
-
-      - name: Upload frontend TAR
-        uses: actions/upload-artifact@v4
-        with:
-          name: frontend-tar
-          path: frontend.tar
+          echo "${{ secrets.NEXUS_PASSWORD }}" | docker login localhost:8083 -u "${{ secrets.NEXUS_USER }}" --password-stdin
+          
+          docker build -t localhost:8083/bloodpressure-backend:latest backend
+          docker push localhost:8083/bloodpressure-backend:latest
+          
+          docker build -t localhost:8083/bloodpressure-frontend:latest frontend
+          docker push localhost:8083/bloodpressure-frontend:latest
 
   deploy:
     runs-on: ubuntu-latest
     needs: docker-build
 
     steps:
-      - name: Download backend TAR
-        uses: actions/download-artifact@v4
-        with:
-          name: backend-tar
-          path: .
-
-      - name: Download frontend TAR
-        uses: actions/download-artifact@v4
-        with:
-          name: frontend-tar
-          path: .
-
       - name: Install SSH client
         run: sudo apt-get update && sudo apt-get install -y openssh-client
 
-      - name: Copy Docker images to server
+      - name: Deploy on server via Nexus Registry
         run: |
           mkdir -p ~/.ssh
           echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
           chmod 600 ~/.ssh/id_rsa
           ssh-keyscan -H ${{ secrets.SERVER_IP }} >> ~/.ssh/known_hosts
 
-          scp backend.tar ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }}:/root/github/backend.tar
-          scp frontend.tar ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }}:/root/github/frontend.tar
-
-      - name: Deploy on server
-        run: |
-          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }} "docker load -i /root/github/backend.tar"
-          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }} "docker load -i /root/github/frontend.tar"
-          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }} "cd /root/github && docker compose down || true"
-          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }} "cd /root/github && docker compose up -d"
+          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }} "
+            echo '${{ secrets.NEXUS_PASSWORD }}' | docker login ${{ secrets.NEXUS_DOCKER_REGISTRY }} -u '${{ secrets.NEXUS_USER }}' --password-stdin &&
+            docker pull ${{ secrets.NEXUS_DOCKER_REGISTRY }}/bloodpressure-backend:latest &&
+            docker pull ${{ secrets.NEXUS_DOCKER_REGISTRY }}/bloodpressure-frontend:latest &&
+            docker tag ${{ secrets.NEXUS_DOCKER_REGISTRY }}/bloodpressure-backend:latest sconde87/bloodpressure-backend:latest &&
+            docker tag ${{ secrets.NEXUS_DOCKER_REGISTRY }}/bloodpressure-frontend:latest sconde87/bloodpressure-frontend:latest &&
+            cd /root/github &&
+            docker compose down || true &&
+            docker compose up -d
+          "
