@@ -1,0 +1,15 @@
+services:
+  nexus:
+    image: sonatype/nexus3:latest
+    container_name: nexus
+    restart: unless-stopped
+    ports:
+      - "8090:8081"
+    environment:
+      # Begrenzt den Java-Speicher auf 1,5 bis 2,5 GB (ideal für Laptops)
+      - INSTALL4J_ADD_VM_PARAMS=-Xms1500m -Xmx2500m -XX:MaxDirectMemorySize=2G
+    volumes:
+      - nexus-data:/nexus-data
+
+volumes:
+  nexus-data:

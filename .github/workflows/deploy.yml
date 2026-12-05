@@ -6,38 +6,6 @@ on:
       - develop
 
 jobs:
-  backend-build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - name: Cache Maven
-        uses: actions/cache@v4
-        with:
-          path: ~/.m2
-          key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
-          restore-keys: |
-            ${{ runner.os }}-maven-
-
-      - name: Build backend
-        run: |
-          cd backend
-          mvn clean package -DskipTests
-
-      - name: Upload backend JAR
-        uses: actions/upload-artifact@v4
-        with:
-          name: backend-jar
-          path: backend/target/*.jar
-
   frontend-build:
     runs-on: ubuntu-latest
 
@@ -67,20 +35,23 @@ jobs:
           path: frontend/dist/frontend
 
   docker-build:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs:
-      - backend-build
       - frontend-build
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Download backend JAR
-        uses: actions/download-artifact@v4
-        with:
-          name: backend-jar
-          path: backend/target/
+      - name: Download backend JAR from local Nexus
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path backend/target | Out-Null
+          $pair = "${{ secrets.NEXUS_USER }}:${{ secrets.NEXUS_PASSWORD }}"
+          $encodedCreds = [System.Convert]::ToBase64String([System.Text.Encoding]::ASCII.GetBytes($pair))
+          $headers = @{ Authorization = "Basic $encodedCreds" }
+          $url = "http://localhost:8090/service/rest/v1/search/assets/download?sort=version&repository=maven-snapshots&maven.groupId=ch&maven.artifactId=backend&maven.baseVersion=0.0.1-SNAPSHOT&maven.extension=jar"
+          Invoke-WebRequest -Uri $url -Headers $headers -OutFile "backend/target/backend-0.0.1-SNAPSHOT.jar"
 
       - name: Download frontend dist
         uses: actions/download-artifact@v4
@@ -88,15 +59,14 @@ jobs:
           name: frontend-dist
           path: frontend/dist/frontend
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
       - name: Build backend Docker image
+        shell: pwsh
         run: |
           docker build -t bloodpressure-backend:latest backend
           docker save bloodpressure-backend:latest -o backend.tar
 
       - name: Build frontend Docker image
+        shell: pwsh
         run: |
           docker build -t bloodpressure-frontend:latest frontend
           docker save bloodpressure-frontend:latest -o frontend.tar

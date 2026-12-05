@@ -8,6 +8,8 @@ services:
       - "9999:9999"
     env_file:
       - .env
+    environment:
+      - APP_CORS_ALLOWED_ORIGINS=${APP_CORS_ALLOWED_ORIGINS}
     restart: unless-stopped
 
   frontend:
